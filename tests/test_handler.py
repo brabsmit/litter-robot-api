@@ -1,0 +1,96 @@
+import json
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from src.handler import handler
+
+
+@pytest.fixture
+def mock_ssm():
+    with patch("src.handler.ssm") as mock:
+        mock.get_parameter.side_effect = lambda Name, WithDecryption=False: {
+            "/litter-robot/whisker-username": {
+                "Parameter": {"Value": "user@example.com"}
+            },
+            "/litter-robot/whisker-password": {
+                "Parameter": {"Value": "secret123"}
+            },
+            "/litter-robot/alert-email-from": {
+                "Parameter": {"Value": "from@example.com"}
+            },
+            "/litter-robot/alert-email-to": {
+                "Parameter": {"Value": "to@example.com"}
+            },
+        }[Name]
+        yield mock
+
+
+@pytest.fixture
+def mock_ses():
+    with patch("src.handler.ses") as mock:
+        yield mock
+
+
+@pytest.fixture
+def mock_account():
+    with patch("src.handler.Account") as MockAccount:
+        account = AsyncMock()
+        MockAccount.return_value = account
+
+        robot = MagicMock()
+        robot.name = "Living Room"
+        robot.status_text = "Ready"
+        robot.is_waste_drawer_full = False
+        robot.is_online = True
+        robot.last_seen = datetime.now(timezone.utc)
+
+        now = datetime.now(timezone.utc)
+        activity = MagicMock()
+        activity.timestamp = now - timedelta(hours=2)
+        activity.action = "Clean Cycle Complete"
+        robot.get_activity_history = AsyncMock(return_value=[activity])
+
+        account.robots = [robot]
+        yield account, robot
+
+
+class TestHandler:
+    def test_healthy_robot_no_email(self, mock_ssm, mock_ses, mock_account):
+        result = handler({}, {})
+        assert result["statusCode"] == 200
+        assert "no alerts" in result["body"].lower()
+        mock_ses.send_email.assert_not_called()
+
+    def test_offline_robot_sends_email(self, mock_ssm, mock_ses, mock_account):
+        account, robot = mock_account
+        robot.is_online = False
+        robot.status_text = "Offline"
+
+        result = handler({}, {})
+        assert result["statusCode"] == 200
+        mock_ses.send_email.assert_called_once()
+        call_args = mock_ses.send_email.call_args
+        assert "to@example.com" in call_args[1]["Destination"]["ToAddresses"]
+
+    def test_api_failure_sends_error_email(self, mock_ssm, mock_ses):
+        with patch("src.handler.Account") as MockAccount:
+            account = AsyncMock()
+            account.connect.side_effect = Exception("Auth failed")
+            MockAccount.return_value = account
+
+            result = handler({}, {})
+            assert result["statusCode"] == 200
+            mock_ses.send_email.assert_called_once()
+            body = mock_ses.send_email.call_args[1]["Message"]["Body"]["Text"]["Data"]
+            assert "Auth failed" in body
+
+    def test_api_failure_retries_once(self, mock_ssm, mock_ses):
+        with patch("src.handler.Account") as MockAccount:
+            account = AsyncMock()
+            account.connect.side_effect = Exception("Timeout")
+            MockAccount.return_value = account
+
+            handler({}, {})
+            assert account.connect.call_count == 2
