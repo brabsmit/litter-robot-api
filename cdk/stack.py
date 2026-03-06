@@ -1,0 +1,65 @@
+from pathlib import Path
+
+import aws_cdk as cdk
+from aws_cdk import (
+    Duration,
+    Stack,
+    aws_events as events,
+    aws_events_targets as targets,
+    aws_iam as iam,
+    aws_lambda as lambda_,
+)
+from constructs import Construct
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class LitterRobotMonitorStack(Stack):
+    def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
+        super().__init__(scope, construct_id, **kwargs)
+
+        fn = lambda_.Function(
+            self,
+            "MonitorFunction",
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            handler="src.handler.handler",
+            code=lambda_.Code.from_asset(
+                str(PROJECT_ROOT),
+                bundling=cdk.BundlingOptions(
+                    image=lambda_.Runtime.PYTHON_3_12.bundling_image,
+                    command=[
+                        "bash", "-c",
+                        "pip install -r requirements.txt -t /asset-output"
+                        " && cp -r src /asset-output/src",
+                    ],
+                ),
+            ),
+            timeout=Duration.seconds(60),
+            memory_size=256,
+            environment={
+                "POWERTOOLS_LOG_LEVEL": "INFO",
+            },
+        )
+
+        fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["ssm:GetParameter"],
+                resources=[
+                    f"arn:aws:ssm:{self.region}:{self.account}:parameter/litter-robot/*"
+                ],
+            )
+        )
+
+        fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["ses:SendEmail"],
+                resources=["*"],
+            )
+        )
+
+        events.Rule(
+            self,
+            "ScheduleRule",
+            schedule=events.Schedule.rate(Duration.hours(6)),
+            targets=[targets.LambdaFunction(fn)],
+        )
