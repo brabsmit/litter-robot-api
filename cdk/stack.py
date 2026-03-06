@@ -1,6 +1,8 @@
+import subprocess
 from pathlib import Path
 
 import aws_cdk as cdk
+import jsii
 from aws_cdk import (
     Duration,
     Stack,
@@ -12,6 +14,19 @@ from aws_cdk import (
 from constructs import Construct
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+@jsii.implements(cdk.ILocalBundling)
+class LocalPythonBundling:
+    def try_bundle(self, output_dir: str, *, image, command=None, **kwargs) -> bool:
+        subprocess.run(
+            ["bash", "-c",
+             f"pip install -r requirements.txt -t {output_dir}"
+             f" && cp -r src {output_dir}/src"],
+            cwd=str(PROJECT_ROOT),
+            check=True,
+        )
+        return True
 
 
 class LitterRobotMonitorStack(Stack):
@@ -32,6 +47,7 @@ class LitterRobotMonitorStack(Stack):
                         "pip install -r requirements.txt -t /asset-output"
                         " && cp -r src /asset-output/src",
                     ],
+                    local=LocalPythonBundling(),
                 ),
             ),
             timeout=Duration.seconds(60),
