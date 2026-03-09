@@ -286,3 +286,42 @@ class TestEvaluatePet:
         assert any(
             a.tier == "WARNING" and "spike" in a.reason.lower() for a in result
         )
+
+    def test_frequency_spike_urgent(self):
+        now = datetime.now(timezone.utc)
+        # 7-day history: 2 visits/day baseline for days 2-7
+        history = []
+        for day in range(1, 7):
+            for hour_offset in [8, 20]:
+                history.append(
+                    _make_weight_measurement(
+                        now - timedelta(days=day, hours=hour_offset), 13.3
+                    )
+                )
+        # 10 visits in last 24h
+        # avg_daily_7d = (10 + 12) / 7 = ~3.14
+        # 10 > 3.14 * 3.0 = 9.43 => True (above 3x URGENT threshold)
+        for hour in range(1, 11):
+            history.append(
+                _make_weight_measurement(now - timedelta(hours=hour), 13.3)
+            )
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert any(
+            a.tier == "URGENT" and "spike" in a.reason.lower() for a in result
+        )
+
+    def test_no_spike_at_normal_frequency(self):
+        now = datetime.now(timezone.utc)
+        # 7-day history: 3 visits/day, and 3 visits in last 24h (1x = no spike)
+        history = []
+        for day in range(0, 7):
+            for hour_offset in [6, 12, 18]:
+                history.append(
+                    _make_weight_measurement(
+                        now - timedelta(days=day, hours=hour_offset), 13.3
+                    )
+                )
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert not any("spike" in a.reason.lower() for a in result)
