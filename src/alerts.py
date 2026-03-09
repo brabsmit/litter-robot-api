@@ -84,3 +84,81 @@ def _get_last_cycle_time(activities: list) -> datetime | None:
     if not cycle_times:
         return None
     return max(cycle_times)
+
+
+async def evaluate_pet(pet) -> list[PetAlertResult]:
+    """Evaluate a pet's litter box usage and return alerts for anomalies."""
+    if not pet.is_active:
+        return []
+
+    await pet.fetch_weight_history(limit=50)
+    history = pet.weight_history
+
+    if not history:
+        return [
+            PetAlertResult(
+                pet_name=pet.name,
+                tier="WARNING",
+                reason="No visit data available",
+                hours_since_last_visit=-1,
+                visits_24h=0,
+                avg_daily_visits_7d=0,
+            )
+        ]
+
+    now = datetime.now(timezone.utc)
+    alerts: list[PetAlertResult] = []
+
+    # Calculate metrics
+    most_recent = max(history, key=lambda m: m.timestamp)
+    hours_since = (now - most_recent.timestamp).total_seconds() / 3600
+
+    visits_24h = sum(1 for m in history if (now - m.timestamp).total_seconds() < 86400)
+
+    visits_7d = sum(
+        1 for m in history if (now - m.timestamp).total_seconds() < 7 * 86400
+    )
+    avg_daily_7d = visits_7d / 7
+
+    # Zero-visit alerts (urgent supersedes warning)
+    if hours_since >= PET_URGENT_HOURS:
+        alerts.append(
+            PetAlertResult(
+                pet_name=pet.name,
+                tier="URGENT",
+                reason=f"No visits in {int(hours_since)} hours (urgent: >{PET_URGENT_HOURS}h)",
+                hours_since_last_visit=round(hours_since, 1),
+                visits_24h=visits_24h,
+                avg_daily_visits_7d=round(avg_daily_7d, 1),
+            )
+        )
+    elif hours_since >= PET_WARNING_HOURS:
+        alerts.append(
+            PetAlertResult(
+                pet_name=pet.name,
+                tier="WARNING",
+                reason=f"No visits in {int(hours_since)} hours (warning: >{PET_WARNING_HOURS}h)",
+                hours_since_last_visit=round(hours_since, 1),
+                visits_24h=visits_24h,
+                avg_daily_visits_7d=round(avg_daily_7d, 1),
+            )
+        )
+
+    # Frequency drop alert
+    if avg_daily_7d >= MIN_AVG_FOR_FREQUENCY_CHECK:
+        if visits_24h < avg_daily_7d * FREQUENCY_DROP_THRESHOLD:
+            alerts.append(
+                PetAlertResult(
+                    pet_name=pet.name,
+                    tier="WARNING",
+                    reason=(
+                        f"Frequency drop: {visits_24h} visits in 24h "
+                        f"vs {round(avg_daily_7d, 1)} avg/day"
+                    ),
+                    hours_since_last_visit=round(hours_since, 1),
+                    visits_24h=visits_24h,
+                    avg_daily_visits_7d=round(avg_daily_7d, 1),
+                )
+            )
+
+    return alerts

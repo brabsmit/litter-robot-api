@@ -1,9 +1,10 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.alerts import evaluate_robot, AlertResult, PetAlertResult, PET_WARNING_HOURS, PET_URGENT_HOURS
+from src.alerts import evaluate_robot, evaluate_pet, AlertResult, PetAlertResult, PET_WARNING_HOURS, PET_URGENT_HOURS
 
 
 def _make_robot(
@@ -162,3 +163,100 @@ class TestPetAlertResult:
     def test_constants_exist(self):
         assert PET_WARNING_HOURS == 16
         assert PET_URGENT_HOURS == 20
+
+
+def _make_weight_measurement(timestamp, weight):
+    """Create a mock WeightMeasurement."""
+    m = MagicMock()
+    m.timestamp = timestamp
+    m.weight = weight
+    return m
+
+
+def _make_pet(name="Biggie", is_active=True, weight_history=None):
+    """Create a mock Pet with fetch_weight_history."""
+    pet = MagicMock()
+    pet.name = name
+    pet.is_active = is_active
+    pet.fetch_weight_history = AsyncMock(return_value=weight_history or [])
+    pet.weight_history = weight_history or []
+    return pet
+
+
+class TestEvaluatePet:
+    def test_healthy_pet_no_alert(self):
+        now = datetime.now(timezone.utc)
+        history = [
+            _make_weight_measurement(now - timedelta(hours=2), 13.3),
+            _make_weight_measurement(now - timedelta(hours=8), 13.3),
+            _make_weight_measurement(now - timedelta(hours=14), 13.3),
+        ]
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert result == []
+
+    def test_no_visits_16h_warning(self):
+        now = datetime.now(timezone.utc)
+        history = [
+            _make_weight_measurement(now - timedelta(hours=17), 13.3),
+        ]
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert len(result) == 1
+        assert result[0].tier == "WARNING"
+        assert result[0].pet_name == "Biggie"
+        assert "16" in result[0].reason
+
+    def test_no_visits_20h_urgent(self):
+        now = datetime.now(timezone.utc)
+        history = [
+            _make_weight_measurement(now - timedelta(hours=21), 13.3),
+        ]
+        pet = _make_pet(name="Smalls", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert len(result) == 1
+        assert result[0].tier == "URGENT"
+        assert result[0].pet_name == "Smalls"
+
+    def test_frequency_drop_warning(self):
+        now = datetime.now(timezone.utc)
+        # 7-day history: 3 visits/day for days 2-7, but only 1 in last 24h
+        history = []
+        # 1 visit in last 24h (recent enough to not trigger zero-visit)
+        history.append(_make_weight_measurement(now - timedelta(hours=10), 13.7))
+        # 3 visits/day for the previous 6 days
+        for day in range(1, 7):
+            for hour_offset in [6, 12, 18]:
+                history.append(
+                    _make_weight_measurement(
+                        now - timedelta(days=day, hours=hour_offset), 13.7
+                    )
+                )
+        pet = _make_pet(name="Smalls", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert any(a.tier == "WARNING" and "frequency" in a.reason.lower() for a in result)
+
+    def test_inactive_pet_skipped(self):
+        pet = _make_pet(name="Biggie", is_active=False)
+        result = asyncio.run(evaluate_pet(pet))
+        assert result == []
+
+    def test_empty_history_warning_only(self):
+        pet = _make_pet(name="Biggie", weight_history=[])
+        result = asyncio.run(evaluate_pet(pet))
+        assert len(result) == 1
+        assert result[0].tier == "WARNING"
+        assert "no visit data" in result[0].reason.lower()
+
+    def test_sparse_data_skips_frequency_check(self):
+        now = datetime.now(timezone.utc)
+        # Only 3 days of data, 1 visit per day -- avg is 1.0 which is < MIN_AVG
+        history = [
+            _make_weight_measurement(now - timedelta(hours=2), 13.3),
+            _make_weight_measurement(now - timedelta(days=1, hours=2), 13.3),
+            _make_weight_measurement(now - timedelta(days=2, hours=2), 13.3),
+        ]
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        # Should not trigger frequency alert (avg 1.0 < 1.5 threshold)
+        assert not any("frequency" in a.reason.lower() for a in result)
