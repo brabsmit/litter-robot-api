@@ -118,3 +118,19 @@ class TestPetAlertEmail:
         ]
         subject, _ = format_alert_email([], pet_alerts=pet_alerts)
         assert "URGENT" in subject
+
+    def test_spike_alert_body_contains_details(self):
+        pet_alerts = [
+            PetAlertResult(
+                "Biggie", "URGENT",
+                "Frequency spike: 7 visits in 24h vs 2.0 avg/day "
+                "(possible straining/blockage); corroborated by stable weight across visits",
+                0.5, 7, 2.0,
+            )
+        ]
+        subject, body = format_alert_email([], pet_alerts=pet_alerts)
+        assert "URGENT" in subject
+        assert "Biggie" in subject
+        assert "spike" in body.lower()
+        assert "straining" in body.lower()
+        assert "stable weight" in body.lower()
