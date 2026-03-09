@@ -53,6 +53,7 @@ def mock_account():
         robot.get_activity_history = AsyncMock(return_value=[activity])
 
         account.robots = [robot]
+        account.pets = []
         yield account, robot
 
 
@@ -94,3 +95,56 @@ class TestHandler:
 
             handler({}, {})
             assert account.connect.call_count == 2
+
+
+class TestHandlerPetAlerts:
+    def test_pet_urgent_sends_email(self, mock_ssm, mock_ses, mock_account):
+        account, robot = mock_account
+
+        pet = MagicMock()
+        pet.name = "Biggie"
+        pet.is_active = True
+        pet.weight_history = []
+        pet.fetch_weight_history = AsyncMock(return_value=[])
+        account.pets = [pet]
+
+        result = handler({}, {})
+        assert result["statusCode"] == 200
+        mock_ses.send_email.assert_called_once()
+        body = mock_ses.send_email.call_args[1]["Message"]["Body"]["Text"]["Data"]
+        assert "Biggie" in body
+
+    def test_healthy_pets_no_email(self, mock_ssm, mock_ses, mock_account):
+        account, robot = mock_account
+
+        now = datetime.now(timezone.utc)
+        pet = MagicMock()
+        pet.name = "Smalls"
+        pet.is_active = True
+        weight = MagicMock()
+        weight.timestamp = now - timedelta(hours=2)
+        weight.weight = 13.7
+        pet.weight_history = [weight]
+        pet.fetch_weight_history = AsyncMock(return_value=[weight])
+        account.pets = [pet]
+
+        result = handler({}, {})
+        mock_ses.send_email.assert_not_called()
+
+    def test_both_robot_and_pet_alerts(self, mock_ssm, mock_ses, mock_account):
+        account, robot = mock_account
+        robot.is_online = False
+        robot.status_text = "Offline"
+
+        pet = MagicMock()
+        pet.name = "Smalls"
+        pet.is_active = True
+        pet.weight_history = []
+        pet.fetch_weight_history = AsyncMock(return_value=[])
+        account.pets = [pet]
+
+        result = handler({}, {})
+        mock_ses.send_email.assert_called_once()
+        body = mock_ses.send_email.call_args[1]["Message"]["Body"]["Text"]["Data"]
+        assert "Smalls" in body
+        assert "Living Room" in body or "offline" in body.lower()
