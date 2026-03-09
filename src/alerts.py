@@ -186,6 +186,9 @@ async def evaluate_pet(pet) -> list[PetAlertResult]:
 
     # Frequency spike alert (possible straining/blockage)
     if avg_daily_7d >= MIN_AVG_FOR_FREQUENCY_CHECK:
+        recent_measurements = [
+            m for m in history if (now - m.timestamp).total_seconds() < 86400
+        ]
         if visits_24h > avg_daily_7d * FREQUENCY_SPIKE_URGENT_MULTIPLIER:
             alerts.append(
                 PetAlertResult(
@@ -202,15 +205,20 @@ async def evaluate_pet(pet) -> list[PetAlertResult]:
                 )
             )
         elif visits_24h > avg_daily_7d * FREQUENCY_SPIKE_WARNING_MULTIPLIER:
+            stable = is_weight_suspiciously_stable(recent_measurements)
+            tier = "URGENT" if stable else "WARNING"
+            reason = (
+                f"Frequency spike: {visits_24h} visits in 24h "
+                f"vs {round(avg_daily_7d, 1)} avg/day "
+                f"(possible straining/blockage)"
+            )
+            if stable:
+                reason += "; corroborated by stable weight across visits"
             alerts.append(
                 PetAlertResult(
                     pet_name=pet.name,
-                    tier="WARNING",
-                    reason=(
-                        f"Frequency spike: {visits_24h} visits in 24h "
-                        f"vs {round(avg_daily_7d, 1)} avg/day "
-                        f"(possible straining/blockage)"
-                    ),
+                    tier=tier,
+                    reason=reason,
                     hours_since_last_visit=round(hours_since, 1),
                     visits_24h=visits_24h,
                     avg_daily_visits_7d=round(avg_daily_7d, 1),

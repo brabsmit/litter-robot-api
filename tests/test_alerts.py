@@ -278,9 +278,13 @@ class TestEvaluatePet:
                     )
                 )
         # 5 visits in last 24h (2.5x the 2/day baseline = above 2x threshold)
-        for hour in range(1, 6):
+        # Use varied weights so corroboration does NOT upgrade to URGENT
+        weights = [13.30, 13.22, 13.35, 13.18, 13.28]
+        for i, hour in enumerate(range(1, 6)):
             history.append(
-                _make_weight_measurement(now - timedelta(hours=hour), 13.3)
+                _make_weight_measurement(
+                    now - timedelta(hours=hour), weights[i]
+                )
             )
         pet = _make_pet(name="Biggie", weight_history=history)
         result = asyncio.run(evaluate_pet(pet))
@@ -311,6 +315,56 @@ class TestEvaluatePet:
         assert any(
             a.tier == "URGENT" and "spike" in a.reason.lower() for a in result
         )
+
+    def test_frequency_spike_upgraded_by_stable_weight(self):
+        """A WARNING spike should upgrade to URGENT if weight is stable."""
+        now = datetime.now(timezone.utc)
+        # 7-day baseline: 2 visits/day
+        history = []
+        for day in range(1, 7):
+            for hour_offset in [8, 20]:
+                history.append(
+                    _make_weight_measurement(
+                        now - timedelta(days=day, hours=hour_offset), 13.3
+                    )
+                )
+        # 5 visits in last 24h (2.5x = WARNING level) with IDENTICAL weights
+        for hour in range(1, 6):
+            history.append(
+                _make_weight_measurement(now - timedelta(hours=hour), 13.3)
+            )
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        spike_alerts = [a for a in result if "spike" in a.reason.lower()]
+        assert len(spike_alerts) == 1
+        assert spike_alerts[0].tier == "URGENT"
+        assert "stable weight" in spike_alerts[0].reason.lower()
+
+    def test_frequency_spike_not_upgraded_with_varied_weight(self):
+        """A WARNING spike should stay WARNING if weight varies normally."""
+        now = datetime.now(timezone.utc)
+        # 7-day baseline: 2 visits/day
+        history = []
+        for day in range(1, 7):
+            for hour_offset in [8, 20]:
+                history.append(
+                    _make_weight_measurement(
+                        now - timedelta(days=day, hours=hour_offset), 13.3
+                    )
+                )
+        # 5 visits in last 24h (2.5x = WARNING level) with VARIED weights
+        weights = [13.30, 13.22, 13.35, 13.18, 13.28]
+        for i, hour in enumerate(range(1, 6)):
+            history.append(
+                _make_weight_measurement(
+                    now - timedelta(hours=hour), weights[i]
+                )
+            )
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        spike_alerts = [a for a in result if "spike" in a.reason.lower()]
+        assert len(spike_alerts) == 1
+        assert spike_alerts[0].tier == "WARNING"
 
     def test_no_spike_at_normal_frequency(self):
         now = datetime.now(timezone.utc)
