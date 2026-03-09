@@ -22,6 +22,8 @@ class LocalPythonBundling:
         subprocess.run(
             ["bash", "-c",
              f"pip install -r requirements.txt -t {output_dir}"
+             f" --platform manylinux2014_x86_64 --implementation cp"
+             f" --python-version 3.12 --only-binary=:all:"
              f" && cp -r src {output_dir}/src"],
             cwd=str(PROJECT_ROOT),
             check=True,
@@ -76,6 +78,6 @@ class LitterRobotMonitorStack(Stack):
         events.Rule(
             self,
             "ScheduleRule",
-            schedule=events.Schedule.rate(Duration.hours(6)),
+            schedule=events.Schedule.rate(Duration.hours(3)),
             targets=[targets.LambdaFunction(fn)],
         )
