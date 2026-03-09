@@ -74,3 +74,9 @@ No visit spike → Layers 2 and 3 are not evaluated.
 - Same `PetAlertResult` dataclass structure (tier + reason fields)
 - Same email formatting pipeline and Lambda handler flow
 - Same 3-hour monitoring cadence
+
+## Implementation Status
+
+- **Layer 1 (Frequency Spike)**: Implemented — detects WARNING at 2x baseline, URGENT at 3x baseline
+- **Layer 2 (Litter Level)**: Deferred — requires persistent storage (DynamoDB or similar) to track `litter_level` snapshots over time. Current API only provides a point-in-time value, so delta analysis is not possible without infrastructure changes.
+- **Layer 3 (Weight Stability)**: Implemented — corroborates Layer 1 WARNING spikes by analyzing weight variance across visits. Upgrades to URGENT when weight is suspiciously stable (stdev < 0.03 lbs).
