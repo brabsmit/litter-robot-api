@@ -8,6 +8,7 @@ from src.alerts import (
     evaluate_robot, evaluate_pet, AlertResult, PetAlertResult,
     PET_WARNING_HOURS, PET_URGENT_HOURS,
     FREQUENCY_SPIKE_WARNING_MULTIPLIER, FREQUENCY_SPIKE_URGENT_MULTIPLIER,
+    is_weight_suspiciously_stable,
 )
 
 
@@ -325,3 +326,53 @@ class TestEvaluatePet:
         pet = _make_pet(name="Biggie", weight_history=history)
         result = asyncio.run(evaluate_pet(pet))
         assert not any("spike" in a.reason.lower() for a in result)
+
+
+class TestWeightStability:
+    def test_varied_weights_not_stable(self):
+        """Normal elimination pattern: weight varies across visits."""
+        now = datetime.now(timezone.utc)
+        measurements = [
+            _make_weight_measurement(now - timedelta(hours=1), 13.30),
+            _make_weight_measurement(now - timedelta(hours=2), 13.22),
+            _make_weight_measurement(now - timedelta(hours=3), 13.35),
+            _make_weight_measurement(now - timedelta(hours=4), 13.18),
+            _make_weight_measurement(now - timedelta(hours=5), 13.28),
+        ]
+        assert is_weight_suspiciously_stable(measurements) is False
+
+    def test_identical_weights_is_stable(self):
+        """Straining pattern: weight identical across many visits."""
+        now = datetime.now(timezone.utc)
+        measurements = [
+            _make_weight_measurement(now - timedelta(hours=1), 13.30),
+            _make_weight_measurement(now - timedelta(hours=2), 13.30),
+            _make_weight_measurement(now - timedelta(hours=3), 13.30),
+            _make_weight_measurement(now - timedelta(hours=4), 13.30),
+            _make_weight_measurement(now - timedelta(hours=5), 13.30),
+        ]
+        assert is_weight_suspiciously_stable(measurements) is True
+
+    def test_near_identical_weights_is_stable(self):
+        """Straining with minor scale noise."""
+        now = datetime.now(timezone.utc)
+        measurements = [
+            _make_weight_measurement(now - timedelta(hours=1), 13.30),
+            _make_weight_measurement(now - timedelta(hours=2), 13.31),
+            _make_weight_measurement(now - timedelta(hours=3), 13.29),
+            _make_weight_measurement(now - timedelta(hours=4), 13.30),
+            _make_weight_measurement(now - timedelta(hours=5), 13.31),
+        ]
+        assert is_weight_suspiciously_stable(measurements) is True
+
+    def test_too_few_measurements_returns_false(self):
+        """Can't determine stability with fewer than 3 measurements."""
+        now = datetime.now(timezone.utc)
+        measurements = [
+            _make_weight_measurement(now - timedelta(hours=1), 13.30),
+            _make_weight_measurement(now - timedelta(hours=2), 13.30),
+        ]
+        assert is_weight_suspiciously_stable(measurements) is False
+
+    def test_empty_measurements_returns_false(self):
+        assert is_weight_suspiciously_stable([]) is False

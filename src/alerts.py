@@ -88,6 +88,27 @@ def _get_last_cycle_time(activities: list) -> datetime | None:
     return max(cycle_times)
 
 
+WEIGHT_STABILITY_THRESHOLD = 0.03  # lbs — below this stdev, weight is suspiciously stable
+MIN_MEASUREMENTS_FOR_STABILITY = 3
+
+
+def is_weight_suspiciously_stable(measurements: list) -> bool:
+    """Check if weight readings are suspiciously stable across visits.
+
+    A cat that urinates loses ~0.04-0.11 lbs per void. If weight barely
+    changes across many visits, the cat may not be eliminating.
+    """
+    if len(measurements) < MIN_MEASUREMENTS_FOR_STABILITY:
+        return False
+
+    weights = [m.weight for m in measurements]
+    mean = sum(weights) / len(weights)
+    variance = sum((w - mean) ** 2 for w in weights) / len(weights)
+    stdev = variance ** 0.5
+
+    return stdev < WEIGHT_STABILITY_THRESHOLD
+
+
 async def evaluate_pet(pet) -> list[PetAlertResult]:
     """Evaluate a pet's litter box usage and return alerts for anomalies."""
     if not pet.is_active:
