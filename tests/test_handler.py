@@ -131,6 +131,39 @@ class TestHandlerPetAlerts:
         result = handler({}, {})
         mock_ses.send_email.assert_not_called()
 
+    def test_pet_frequency_spike_sends_email(self, mock_ssm, mock_ses, mock_account):
+        account, robot = mock_account
+        now = datetime.now(timezone.utc)
+
+        pet = MagicMock()
+        pet.name = "Biggie"
+        pet.is_active = True
+
+        # Build history: 2/day baseline for 6 days + 10 visits today (spike)
+        history = []
+        for day in range(1, 7):
+            for hour_offset in [8, 20]:
+                history.append(MagicMock(
+                    timestamp=now - timedelta(days=day, hours=hour_offset),
+                    weight=13.3,
+                ))
+        for hour in range(1, 11):
+            history.append(MagicMock(
+                timestamp=now - timedelta(hours=hour),
+                weight=13.3,
+            ))
+
+        pet.weight_history = history
+        pet.fetch_weight_history = AsyncMock(return_value=history)
+        account.pets = [pet]
+
+        result = handler({}, {})
+        assert result["statusCode"] == 200
+        mock_ses.send_email.assert_called_once()
+        body = mock_ses.send_email.call_args[1]["Message"]["Body"]["Text"]["Data"]
+        assert "spike" in body.lower()
+        assert "Biggie" in body
+
     def test_both_robot_and_pet_alerts(self, mock_ssm, mock_ses, mock_account):
         account, robot = mock_account
         robot.is_online = False
