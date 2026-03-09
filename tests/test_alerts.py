@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.alerts import evaluate_robot, AlertResult
+from src.alerts import evaluate_robot, AlertResult, PetAlertResult, PET_WARNING_HOURS, PET_URGENT_HOURS
 
 
 def _make_robot(
@@ -140,3 +140,25 @@ class TestEvaluateRobot:
         activities = [_make_activity(cycle_time, "Clean Cycle Complete")]
         result = evaluate_robot(robot, activities)
         assert result.last_cycle_time == cycle_time
+
+
+class TestPetAlertResult:
+    def test_pet_alert_result_fields(self):
+        alert = PetAlertResult(
+            pet_name="Biggie",
+            tier="WARNING",
+            reason="No visits in 16 hours",
+            hours_since_last_visit=16.5,
+            visits_24h=0,
+            avg_daily_visits_7d=2.5,
+        )
+        assert alert.pet_name == "Biggie"
+        assert alert.tier == "WARNING"
+        assert alert.reason == "No visits in 16 hours"
+        assert alert.hours_since_last_visit == 16.5
+        assert alert.visits_24h == 0
+        assert alert.avg_daily_visits_7d == 2.5
+
+    def test_constants_exist(self):
+        assert PET_WARNING_HOURS == 16
+        assert PET_URGENT_HOURS == 20

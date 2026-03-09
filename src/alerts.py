@@ -14,6 +14,21 @@ ERROR_STATUSES = {
 
 INACTIVITY_THRESHOLD = timedelta(hours=24)
 
+PET_WARNING_HOURS = 16
+PET_URGENT_HOURS = 20
+FREQUENCY_DROP_THRESHOLD = 0.5
+MIN_AVG_FOR_FREQUENCY_CHECK = 1.5
+
+
+@dataclass
+class PetAlertResult:
+    pet_name: str
+    tier: str  # "WARNING" or "URGENT"
+    reason: str
+    hours_since_last_visit: float
+    visits_24h: int
+    avg_daily_visits_7d: float
+
 
 @dataclass
 class AlertResult:
@@ -33,10 +48,10 @@ def evaluate_robot(robot, activities: list) -> AlertResult | None:
     if robot.is_waste_drawer_full:
         problems.append("Waste drawer is full")
 
-    status_lower = robot.status_text.lower()
+    status_lower = str(robot.status_text).lower()
     for error in ERROR_STATUSES:
         if error in status_lower:
-            problems.append(f"Error status: {robot.status_text}")
+            problems.append(f"Error status: {status_lower}")
             break
 
     last_cycle_time = _get_last_cycle_time(activities)
@@ -54,7 +69,7 @@ def evaluate_robot(robot, activities: list) -> AlertResult | None:
     return AlertResult(
         robot_name=robot.name,
         reason="; ".join(problems),
-        status=robot.status_text,
+        status=str(robot.status_text),
         last_cycle_time=last_cycle_time,
     )
 
@@ -64,7 +79,7 @@ def _get_last_cycle_time(activities: list) -> datetime | None:
     cycle_times = [
         a.timestamp
         for a in activities
-        if "clean" in a.action.lower() and "complete" in a.action.lower()
+        if "clean" in str(a.action).lower() and "complete" in str(a.action).lower()
     ]
     if not cycle_times:
         return None
