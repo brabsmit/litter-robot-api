@@ -18,6 +18,8 @@ PET_WARNING_HOURS = 16
 PET_URGENT_HOURS = 20
 FREQUENCY_DROP_THRESHOLD = 0.5
 MIN_AVG_FOR_FREQUENCY_CHECK = 1.5
+FREQUENCY_SPIKE_WARNING_MULTIPLIER = 2.0
+FREQUENCY_SPIKE_URGENT_MULTIPLIER = 3.0
 
 
 @dataclass
@@ -154,6 +156,39 @@ async def evaluate_pet(pet) -> list[PetAlertResult]:
                     reason=(
                         f"Frequency drop: {visits_24h} visits in 24h "
                         f"vs {round(avg_daily_7d, 1)} avg/day"
+                    ),
+                    hours_since_last_visit=round(hours_since, 1),
+                    visits_24h=visits_24h,
+                    avg_daily_visits_7d=round(avg_daily_7d, 1),
+                )
+            )
+
+    # Frequency spike alert (possible straining/blockage)
+    if avg_daily_7d >= MIN_AVG_FOR_FREQUENCY_CHECK:
+        if visits_24h > avg_daily_7d * FREQUENCY_SPIKE_URGENT_MULTIPLIER:
+            alerts.append(
+                PetAlertResult(
+                    pet_name=pet.name,
+                    tier="URGENT",
+                    reason=(
+                        f"Frequency spike: {visits_24h} visits in 24h "
+                        f"vs {round(avg_daily_7d, 1)} avg/day "
+                        f"(possible straining/blockage)"
+                    ),
+                    hours_since_last_visit=round(hours_since, 1),
+                    visits_24h=visits_24h,
+                    avg_daily_visits_7d=round(avg_daily_7d, 1),
+                )
+            )
+        elif visits_24h > avg_daily_7d * FREQUENCY_SPIKE_WARNING_MULTIPLIER:
+            alerts.append(
+                PetAlertResult(
+                    pet_name=pet.name,
+                    tier="WARNING",
+                    reason=(
+                        f"Frequency spike: {visits_24h} visits in 24h "
+                        f"vs {round(avg_daily_7d, 1)} avg/day "
+                        f"(possible straining/blockage)"
                     ),
                     hours_since_last_visit=round(hours_since, 1),
                     visits_24h=visits_24h,

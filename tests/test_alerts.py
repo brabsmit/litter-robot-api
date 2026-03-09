@@ -4,7 +4,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.alerts import evaluate_robot, evaluate_pet, AlertResult, PetAlertResult, PET_WARNING_HOURS, PET_URGENT_HOURS
+from src.alerts import (
+    evaluate_robot, evaluate_pet, AlertResult, PetAlertResult,
+    PET_WARNING_HOURS, PET_URGENT_HOURS,
+    FREQUENCY_SPIKE_WARNING_MULTIPLIER, FREQUENCY_SPIKE_URGENT_MULTIPLIER,
+)
 
 
 def _make_robot(
@@ -260,3 +264,25 @@ class TestEvaluatePet:
         result = asyncio.run(evaluate_pet(pet))
         # Should not trigger frequency alert (avg 1.0 < 1.5 threshold)
         assert not any("frequency" in a.reason.lower() for a in result)
+
+    def test_frequency_spike_warning(self):
+        now = datetime.now(timezone.utc)
+        # 7-day history: 2 visits/day baseline for days 2-7
+        history = []
+        for day in range(1, 7):
+            for hour_offset in [8, 20]:
+                history.append(
+                    _make_weight_measurement(
+                        now - timedelta(days=day, hours=hour_offset), 13.3
+                    )
+                )
+        # 5 visits in last 24h (2.5x the 2/day baseline = above 2x threshold)
+        for hour in range(1, 6):
+            history.append(
+                _make_weight_measurement(now - timedelta(hours=hour), 13.3)
+            )
+        pet = _make_pet(name="Biggie", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert any(
+            a.tier == "WARNING" and "spike" in a.reason.lower() for a in result
+        )
