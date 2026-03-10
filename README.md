@@ -1,13 +1,24 @@
 # Litter Robot Monitor
 
-AWS Lambda that checks your Litter Robot 4 status every 6 hours and emails you when something is wrong.
+AWS Lambda that monitors your Litter Robot 4 every 3 hours and emails you when something needs attention — from hardware faults to early signs of urinary blockage.
 
 ## Alert Conditions
+
+### Robot Alerts
 
 - Robot offline / unreachable
 - Waste drawer full
 - Cat sensor fault, bonnet removed, motor fault
 - No cleaning cycles in the last 24 hours
+
+### Per-Cat Health Alerts
+
+Uses the SmartScale to track individual cats by weight and detect potential health issues:
+
+- **No visits** — WARNING after 16 hours, URGENT after 20 hours
+- **Frequency drop** — WARNING when 24h visits fall below 50% of the 7-day average
+- **Frequency spike** — WARNING at 2x the 7-day average, URGENT at 3x (possible straining/blockage)
+- **Weight stability corroboration** — a frequency spike WARNING upgrades to URGENT if the cat's weight is suspiciously stable across visits, suggesting no elimination is occurring
 
 ## Prerequisites
 
