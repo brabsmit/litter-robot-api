@@ -99,3 +99,9 @@ class TestBuildSnapshot:
     def test_null_weight_preserved(self):
         snap = build_snapshot([], [_stats(name="Smalls", weight=None)], [])
         assert snap["cats"][0]["weight_lbs"] is None
+
+    def test_none_status_text_gives_null(self):
+        robot = _make_robot()
+        robot.status_text = None
+        snap = build_snapshot([(robot, [])], [], [])
+        assert snap["robot"]["status"] is None

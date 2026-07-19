@@ -30,7 +30,7 @@ def build_snapshot(
             "litter_level_pct": getattr(robot, "litter_level", None),
             "cycle_count": getattr(robot, "cycle_count", None),
             "last_clean_cycle": last_cycle.isoformat() if last_cycle else None,
-            "status": str(robot.status_text),
+            "status": str(robot.status_text) if robot.status_text is not None else None,
         }
 
     worst: dict[str, PetAlertResult] = {}
