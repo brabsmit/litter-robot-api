@@ -33,6 +33,17 @@ class PetAlertResult:
 
 
 @dataclass
+class PetStats:
+    """Usage stats for a pet, computed for every active cat (alerting or not)."""
+
+    pet_name: str
+    weight_lbs: float | None
+    visits_24h: int
+    avg_daily_visits_7d: float
+    hours_since_last_visit: float | None
+
+
+@dataclass
 class AlertResult:
     robot_name: str
     reason: str
@@ -109,16 +120,27 @@ def is_weight_suspiciously_stable(measurements: list) -> bool:
     return stdev < WEIGHT_STABILITY_THRESHOLD
 
 
-async def evaluate_pet(pet) -> list[PetAlertResult]:
-    """Evaluate a pet's litter box usage and return alerts for anomalies."""
+async def evaluate_pet_with_stats(pet) -> tuple[PetStats | None, list[PetAlertResult]]:
+    """Evaluate a pet's litter box usage.
+
+    Returns (stats, alerts). Stats are computed for every active pet so
+    healthy cats still produce dashboard data; inactive pets return (None, []).
+    """
     if not pet.is_active:
-        return []
+        return None, []
 
     await pet.fetch_weight_history(limit=50)
     history = pet.weight_history
 
     if not history:
-        return [
+        stats = PetStats(
+            pet_name=pet.name,
+            weight_lbs=None,
+            visits_24h=0,
+            avg_daily_visits_7d=0,
+            hours_since_last_visit=None,
+        )
+        return stats, [
             PetAlertResult(
                 pet_name=pet.name,
                 tier="WARNING",
@@ -142,6 +164,14 @@ async def evaluate_pet(pet) -> list[PetAlertResult]:
         1 for m in history if (now - m.timestamp).total_seconds() < 7 * 86400
     )
     avg_daily_7d = visits_7d / 7
+
+    stats = PetStats(
+        pet_name=pet.name,
+        weight_lbs=most_recent.weight,
+        visits_24h=visits_24h,
+        avg_daily_visits_7d=round(avg_daily_7d, 1),
+        hours_since_last_visit=round(hours_since, 1),
+    )
 
     # Zero-visit alerts (urgent supersedes warning)
     if hours_since >= PET_URGENT_HOURS:
@@ -225,4 +255,10 @@ async def evaluate_pet(pet) -> list[PetAlertResult]:
                 )
             )
 
+    return stats, alerts
+
+
+async def evaluate_pet(pet) -> list[PetAlertResult]:
+    """Evaluate a pet's litter box usage and return alerts for anomalies."""
+    _, alerts = await evaluate_pet_with_stats(pet)
     return alerts

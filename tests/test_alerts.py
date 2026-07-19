@@ -9,6 +9,7 @@ from src.alerts import (
     PET_WARNING_HOURS, PET_URGENT_HOURS,
     FREQUENCY_SPIKE_WARNING_MULTIPLIER, FREQUENCY_SPIKE_URGENT_MULTIPLIER,
     is_weight_suspiciously_stable,
+    PetStats, evaluate_pet_with_stats,
 )
 
 
@@ -430,3 +431,55 @@ class TestWeightStability:
 
     def test_empty_measurements_returns_false(self):
         assert is_weight_suspiciously_stable([]) is False
+
+
+class TestEvaluatePetWithStats:
+    def test_healthy_pet_returns_stats_and_no_alerts(self):
+        now = datetime.now(timezone.utc)
+        history = [
+            _make_weight_measurement(now - timedelta(hours=2), 13.6),
+            _make_weight_measurement(now - timedelta(hours=8), 13.5),
+            _make_weight_measurement(now - timedelta(hours=14), 13.7),
+        ]
+        pet = _make_pet(name="Smalls", weight_history=history)
+        stats, alerts = asyncio.run(evaluate_pet_with_stats(pet))
+        assert alerts == []
+        assert stats.pet_name == "Smalls"
+        assert stats.weight_lbs == 13.6  # most recent measurement
+        assert stats.visits_24h == 3
+        assert stats.hours_since_last_visit == 2.0
+
+    def test_inactive_pet_returns_none_stats(self):
+        pet = _make_pet(name="Biggie", is_active=False)
+        stats, alerts = asyncio.run(evaluate_pet_with_stats(pet))
+        assert stats is None
+        assert alerts == []
+
+    def test_empty_history_returns_zeroed_stats_with_warning(self):
+        pet = _make_pet(name="Biggie", weight_history=[])
+        stats, alerts = asyncio.run(evaluate_pet_with_stats(pet))
+        assert stats.pet_name == "Biggie"
+        assert stats.weight_lbs is None
+        assert stats.visits_24h == 0
+        assert stats.avg_daily_visits_7d == 0
+        assert stats.hours_since_last_visit is None
+        assert len(alerts) == 1
+        assert "no visit data" in alerts[0].reason.lower()
+
+    def test_alerting_pet_returns_both_stats_and_alerts(self):
+        now = datetime.now(timezone.utc)
+        history = [_make_weight_measurement(now - timedelta(hours=21), 13.3)]
+        pet = _make_pet(name="Smalls", weight_history=history)
+        stats, alerts = asyncio.run(evaluate_pet_with_stats(pet))
+        assert stats.visits_24h == 1
+        assert len(alerts) == 1
+        assert alerts[0].tier == "URGENT"
+
+    def test_evaluate_pet_still_returns_alerts_only(self):
+        # Existing public API is a thin delegate; behavior identical
+        now = datetime.now(timezone.utc)
+        history = [_make_weight_measurement(now - timedelta(hours=21), 13.3)]
+        pet = _make_pet(name="Smalls", weight_history=history)
+        result = asyncio.run(evaluate_pet(pet))
+        assert len(result) == 1
+        assert result[0].tier == "URGENT"
