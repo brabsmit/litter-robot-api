@@ -54,3 +54,21 @@ def build_snapshot(
         )
 
     return {"robot": robot_payload, "cats": cats}
+
+
+def post_snapshot(supabase_url: str, service_key: str, snapshot: dict) -> bool:
+    """POST one snapshot row to Supabase. Raises on failure; caller decides
+    whether that is fatal (the Lambda treats it as non-fatal)."""
+    req = urllib.request.Request(
+        supabase_url.rstrip("/") + "/rest/v1/litter_snapshots",
+        data=json.dumps(snapshot).encode("utf-8"),
+        headers={
+            "apikey": service_key,
+            "Authorization": f"Bearer {service_key}",
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return 200 <= resp.status < 300

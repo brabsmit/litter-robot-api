@@ -1,5 +1,6 @@
+import json
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.alerts import PetAlertResult, PetStats
 from src.snapshot import build_snapshot
@@ -105,3 +106,44 @@ class TestBuildSnapshot:
         robot.status_text = None
         snap = build_snapshot([(robot, [])], [], [])
         assert snap["robot"]["status"] is None
+
+
+from src.snapshot import post_snapshot
+
+
+class TestPostSnapshot:
+    def _urlopen_response(self, status=201):
+        resp = MagicMock()
+        resp.status = status
+        resp.__enter__ = lambda s: resp
+        resp.__exit__ = MagicMock(return_value=False)
+        return resp
+
+    def test_posts_to_rest_endpoint_with_auth_headers(self):
+        with patch("src.snapshot.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = self._urlopen_response(201)
+            ok = post_snapshot(
+                "https://abc.supabase.co", "service-key", {"robot": {}, "cats": []}
+            )
+        assert ok is True
+        req = mock_urlopen.call_args[0][0]
+        assert req.full_url == "https://abc.supabase.co/rest/v1/litter_snapshots"
+        assert req.get_method() == "POST"
+        # urllib capitalizes header names
+        assert req.get_header("Apikey") == "service-key"
+        assert req.get_header("Authorization") == "Bearer service-key"
+        assert json.loads(req.data.decode()) == {"robot": {}, "cats": []}
+
+    def test_trailing_slash_normalized(self):
+        with patch("src.snapshot.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = self._urlopen_response(201)
+            post_snapshot("https://abc.supabase.co/", "k", {"robot": {}, "cats": []})
+        req = mock_urlopen.call_args[0][0]
+        assert req.full_url == "https://abc.supabase.co/rest/v1/litter_snapshots"
+
+    def test_network_error_propagates(self):
+        import pytest
+
+        with patch("src.snapshot.urllib.request.urlopen", side_effect=OSError("boom")):
+            with pytest.raises(OSError):
+                post_snapshot("https://abc.supabase.co", "k", {"robot": {}, "cats": []})
