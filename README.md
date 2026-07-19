@@ -20,6 +20,10 @@ Uses the SmartScale to track individual cats by weight and detect potential heal
 - **Frequency spike** — WARNING at 2x the 7-day average, URGENT at 3x (possible straining/blockage)
 - **Weight stability corroboration** — a frequency spike WARNING upgrades to URGENT if the cat's weight is suspiciously stable across visits, suggesting no elimination is occurring
 
+### Dashboard Snapshots
+
+Each run also writes a usage snapshot (per-cat visits, weights, alert levels; robot status) to a Supabase `litter_snapshots` table, feeding the Kitties tab in life-milestones. Snapshot failures are logged and never block alerting.
+
 ## Prerequisites
 
 - AWS account with CLI configured
@@ -44,6 +48,8 @@ aws ssm put-parameter --name "/litter-robot/whisker-username" --value "your-emai
 aws ssm put-parameter --name "/litter-robot/whisker-password" --value "your-password" --type SecureString
 aws ssm put-parameter --name "/litter-robot/alert-email-from" --value "alerts@yourdomain.com" --type String
 aws ssm put-parameter --name "/litter-robot/alert-email-to" --value "you@yourdomain.com" --type String
+aws ssm put-parameter --name "/litter-robot/supabase-url" --value "https://YOUR-PROJECT.supabase.co" --type String
+aws ssm put-parameter --name "/litter-robot/supabase-service-key" --value "YOUR-SERVICE-ROLE-KEY" --type SecureString
 ```
 
 3. Verify your sender email in SES:

@@ -23,6 +23,12 @@ def mock_ssm():
             "/litter-robot/alert-email-to": {
                 "Parameter": {"Value": "to@example.com"}
             },
+            "/litter-robot/supabase-url": {
+                "Parameter": {"Value": "https://abc.supabase.co"}
+            },
+            "/litter-robot/supabase-service-key": {
+                "Parameter": {"Value": "service-key"}
+            },
         }[Name]
         yield mock
 
@@ -30,6 +36,13 @@ def mock_ssm():
 @pytest.fixture
 def mock_ses():
     with patch("src.handler.ses") as mock:
+        yield mock
+
+
+@pytest.fixture(autouse=True)
+def mock_post_snapshot():
+    with patch("src.handler.post_snapshot") as mock:
+        mock.return_value = True
         yield mock
 
 
@@ -181,3 +194,70 @@ class TestHandlerPetAlerts:
         body = mock_ses.send_email.call_args[1]["Message"]["Body"]["Text"]["Data"]
         assert "Smalls" in body
         assert "Living Room" in body or "offline" in body.lower()
+
+
+class TestHandlerSnapshot:
+    def test_snapshot_posted_on_healthy_run(
+        self, mock_ssm, mock_ses, mock_account, mock_post_snapshot
+    ):
+        result = handler({}, {})
+        assert result["statusCode"] == 200
+        mock_post_snapshot.assert_called_once()
+        url, key, snapshot = mock_post_snapshot.call_args[0]
+        assert url == "https://abc.supabase.co"
+        assert key == "service-key"
+        assert snapshot["robot"]["name"] == "Living Room"
+        assert snapshot["cats"] == []
+
+    def test_snapshot_posted_even_when_alerting(
+        self, mock_ssm, mock_ses, mock_account, mock_post_snapshot
+    ):
+        account, robot = mock_account
+        robot.is_online = False
+        robot.status_text = "Offline"
+        handler({}, {})
+        mock_ses.send_email.assert_called_once()
+        mock_post_snapshot.assert_called_once()
+
+    def test_snapshot_failure_does_not_block_email_or_result(
+        self, mock_ssm, mock_ses, mock_account, mock_post_snapshot
+    ):
+        mock_post_snapshot.side_effect = OSError("supabase down")
+        account, robot = mock_account
+        robot.is_online = False
+        robot.status_text = "Offline"
+        result = handler({}, {})
+        assert result["statusCode"] == 200
+        mock_ses.send_email.assert_called_once()
+
+    def test_api_failure_skips_snapshot(self, mock_ssm, mock_ses, mock_post_snapshot):
+        with patch("src.handler.Account") as MockAccount:
+            account = AsyncMock()
+            account.connect.side_effect = Exception("Auth failed")
+            MockAccount.return_value = account
+            handler({}, {})
+        mock_post_snapshot.assert_not_called()
+
+    def test_snapshot_includes_pet_stats(
+        self, mock_ssm, mock_ses, mock_account, mock_post_snapshot
+    ):
+        account, robot = mock_account
+        now = datetime.now(timezone.utc)
+        pet = MagicMock()
+        pet.name = "Smalls"
+        pet.is_active = True
+        history = []
+        for hours in [2, 8, 14]:
+            m = MagicMock()
+            m.timestamp = now - timedelta(hours=hours)
+            m.weight = 13.6
+            history.append(m)
+        pet.weight_history = history
+        pet.fetch_weight_history = AsyncMock(return_value=history)
+        account.pets = [pet]
+
+        handler({}, {})
+        snapshot = mock_post_snapshot.call_args[0][2]
+        assert snapshot["cats"][0]["name"] == "Smalls"
+        assert snapshot["cats"][0]["weight_lbs"] == 13.6
+        assert snapshot["cats"][0]["alert_level"] == "OK"
