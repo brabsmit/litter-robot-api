@@ -261,3 +261,30 @@ class TestHandlerSnapshot:
         assert snapshot["cats"][0]["name"] == "Smalls"
         assert snapshot["cats"][0]["weight_lbs"] == 13.6
         assert snapshot["cats"][0]["alert_level"] == "OK"
+
+    def test_snapshot_build_failure_does_not_block_alerts(
+        self, mock_ssm, mock_ses, mock_account, mock_post_snapshot
+    ):
+        account, robot = mock_account
+        robot.is_online = False
+        robot.status_text = "Offline"
+        with patch("src.handler.build_snapshot", side_effect=RuntimeError("boom")):
+            result = handler({}, {})
+        assert result["statusCode"] == 200
+        mock_ses.send_email.assert_called_once()
+        # Falls back to an empty snapshot rather than skipping the post
+        assert mock_post_snapshot.call_args[0][2] == {"robot": {}, "cats": []}
+
+    def test_http_error_body_logged(self, mock_ssm, mock_ses, mock_account, mock_post_snapshot, caplog):
+        import io
+        import logging
+        import urllib.error
+
+        mock_post_snapshot.side_effect = urllib.error.HTTPError(
+            "https://abc.supabase.co/rest/v1/litter_snapshots", 400, "Bad Request",
+            None, io.BytesIO(b'{"message":"column cats does not exist"}')
+        )
+        with caplog.at_level(logging.WARNING, logger="src.handler"):
+            result = handler({}, {})
+        assert result["statusCode"] == 200
+        assert "column cats does not exist" in caplog.text

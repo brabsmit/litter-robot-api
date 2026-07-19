@@ -1,10 +1,7 @@
 import json
-import logging
 import urllib.request
 
 from src.alerts import PetAlertResult, PetStats, _get_last_cycle_time
-
-logger = logging.getLogger(__name__)
 
 _TIER_RANK = {"WARNING": 1, "URGENT": 2}
 

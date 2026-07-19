@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import urllib.error
 
 import boto3
 from pylitterbot import Account
@@ -50,7 +51,11 @@ async def _check_robots_and_pets() -> tuple[list, list, dict]:
                 pet_stats.append(stats)
             pet_alerts.extend(results)
 
-        snapshot = build_snapshot(robot_pairs, pet_stats, pet_alerts)
+        try:
+            snapshot = build_snapshot(robot_pairs, pet_stats, pet_alerts)
+        except Exception as e:
+            logger.warning("Snapshot build failed (non-fatal): %s", e)
+            snapshot = {"robot": {}, "cats": []}
         return robot_alerts, pet_alerts, snapshot
     finally:
         await account.disconnect()
@@ -77,6 +82,12 @@ def _post_snapshot_safe(snapshot: dict) -> None:
         url = _get_param("/litter-robot/supabase-url")
         key = _get_param("/litter-robot/supabase-service-key", decrypt=True)
         post_snapshot(url, key, snapshot)
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode("utf-8", "replace")[:500]
+        except Exception:
+            detail = ""
+        logger.warning("Snapshot post failed (non-fatal): %s %s", e, detail)
     except Exception as e:
         logger.warning("Snapshot post failed (non-fatal): %s", e)
 
